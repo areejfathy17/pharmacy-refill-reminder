@@ -1,0 +1,19 @@
+# Private runtime data: PIN hash, session key, n8n token, records, logs
+instance/
+backups/
+logs/
+*.xlsx
+*.xlsx.lock
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,377 @@
+{
+  "name": "Pharmacy Medicine Reminders (Email)",
+  "nodes": [
+    {
+      "id": "b1ffcebe-d188-485c-87fb-4999d621162a",
+      "name": "Every hour",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 * * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "5309198c-1a1a-47b2-8819-87b415efca64",
+      "name": "Run now (manual test)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "112adec5-4c88-40b2-b2f5-eacba72b685b",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        100
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c954afa4-a638-40f8-8715-b495ce0dd9fb",
+              "name": "tunnel_url",
+              "value": "https://PASTE-YOUR-TUNNEL-ADDRESS.trycloudflare.com",
+              "type": "string"
+            },
+            {
+              "id": "58f17b01-23ba-43e2-b03f-5a832820a3c6",
+              "name": "recipient_email",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "41cfb16a-c329-4854-8e2c-5c576d5665c4",
+              "name": "opening_hour",
+              "value": 9,
+              "type": "number"
+            },
+            {
+              "id": "86599846-539d-46df-88bf-8a3dc2f3fc83",
+              "name": "closing_hour",
+              "value": 21,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "dbc388c4-73fa-4561-a9c8-a731d3a099c4",
+      "name": "Check settings & opening hours",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// 1) Checks the values in the Settings node (clear messages if something is missing)\n// 2) Scheduled runs: continue only during opening hours (Cairo time).\n//    \"Run now (manual test)\" always continues, so you can test at any hour.\nconst s = $('Settings').first().json;\n\nconst url = String(s.tunnel_url || '').trim().replace(/\\/+$/, '');\nif (!/^https:\\/\\/[a-z0-9.-]+$/i.test(url) || url.includes('PASTE-YOUR')) {\n  throw new Error('Settings > tunnel_url: paste the https://....trycloudflare.com address shown in the tunnel window (scripts\\\\start_tunnel.bat).');\n}\nconst email = String(s.recipient_email || '').trim();\nif (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {\n  throw new Error('Settings > recipient_email: write the email address that should receive the reminders.');\n}\nconst open = Number(s.opening_hour), close = Number(s.closing_hour);\nif (!Number.isInteger(open) || !Number.isInteger(close) || open < 0 || close > 23 || open > close) {\n  throw new Error('Settings > opening_hour / closing_hour must be whole hours from 0 to 23 (e.g. 9 and 21), opening before closing.');\n}\n\nconst manual = $('Run now (manual test)').isExecuted;\nconst hour = $now.setZone('Africa/Cairo').hour;\nif (!manual && (hour < open || hour > close)) {\n  return [];   // pharmacy closed: stop quietly, the pharmacy PC is not contacted\n}\nreturn [{ json: { base_url: url, recipient_email: email, checked_hour: hour, manual_run: manual } }];\n"
+      }
+    },
+    {
+      "id": "6ca12da7-5cdc-49a0-839d-8dfd30ac8878",
+      "name": "Get due reminders",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        100
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "url": "={{ $json.base_url }}/api/reminders/due",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 20000
+        }
+      }
+    },
+    {
+      "id": "c81ebfe0-8ade-4606-990a-a3d07f35504b",
+      "name": "Prepare emails",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Turns Flask's answer into ONE email per reminder.\n// Every value is checked and made safe for HTML before it goes into the email.\nconst response = $input.first().json;\nif (response.success !== true || !Array.isArray(response.data)) {\n  throw new Error('Unexpected answer from the pharmacy app: ' + JSON.stringify(response).slice(0, 300));\n}\nif (response.data.length === 0) {\n  return [];   // nothing due: the workflow ends here successfully\n}\n\nconst esc = (v) => String(v ?? '').replace(/[&<>\"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]));\nconst ddmmyyyy = (iso) => { const [y, m, d] = iso.split('-'); return `${d}/${m}/${y}`; };\nconst text = (v, max) => typeof v === 'string' && v.trim() !== '' && v.length <= max;\n\nconst items = [];\nfor (const r of response.data) {\n  const valid =\n    typeof r.record_id === 'string' && /^MED-\\d{4,}$/.test(r.record_id) &&\n    typeof r.next_pickup_date === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(r.next_pickup_date) &&\n    text(r.customer_name, 100) && text(r.medicine_name, 150) && text(r.quantity_unit, 20) &&\n    typeof r.quantity === 'number' && r.quantity > 0 && Number.isInteger(r.days_remaining);\n  if (!valid) {\n    items.push({ json: { valid: false, record_id: String(r.record_id ?? '(missing id)'),\n                         next_pickup_date: String(r.next_pickup_date ?? '?'),\n                         detail: 'Skipped: unexpected or missing fields from the pharmacy app' } });\n    continue;\n  }\n\n  const d = r.days_remaining;\n  let status, color, subjectStart;\n  if (d > 0) {\n    status = d === 1 ? 'Upcoming – pickup is tomorrow' : `Upcoming – pickup in ${d} days`;\n    color = '#4f5bd5';\n    subjectStart = d === 1 ? 'Medicine pickup tomorrow' : `Medicine pickup in ${d} days`;\n  } else if (d === 0) {\n    status = 'Due today'; color = '#c76f12'; subjectStart = 'Medicine pickup due TODAY';\n  } else {\n    const late = Math.abs(d);\n    status = `Overdue – pickup was ${late} day${late === 1 ? '' : 's'} ago`;\n    color = '#e04f5f';\n    subjectStart = `OVERDUE medicine pickup (${late} day${late === 1 ? '' : 's'} late)`;\n  }\n  const qty = `${r.quantity} ${r.quantity_unit === 'Box / Pack' ? 'Box' : r.quantity_unit}`;\n  const rows = [\n    ['Customer', r.customer_name],\n    ['Phone', r.phone_number || 'Not registered'],\n    ['Customer ID', r.customer_id || '—'],\n    ['Medicine', r.medicine_name],\n    ['Quantity', qty],\n    ['Last pickup', r.last_pickup_date ? ddmmyyyy(r.last_pickup_date) : '—'],\n    ['Pickup date', ddmmyyyy(r.next_pickup_date)],\n    ['Record ID', r.record_id],\n  ];\n  const html =\n    `<div style=\"font-family:Segoe UI,Arial,sans-serif;font-size:15px;color:#1f1d4d;max-width:520px\">` +\n    `<h2 style=\"margin:0 0 6px;color:#25206b;font-size:20px\">Pharmacy Medicine Reminder</h2>` +\n    `<p style=\"margin:0 0 14px;padding:8px 12px;border-radius:8px;background:${color};color:#fff;font-weight:600\">${esc(status)}</p>` +\n    `<table style=\"border-collapse:collapse;width:100%\">` +\n    rows.map(([k, v]) =>\n      `<tr><td style=\"padding:7px 10px;border-bottom:1px solid #e8e8f5;color:#7d7c99;width:130px\">${esc(k)}</td>` +\n      `<td style=\"padding:7px 10px;border-bottom:1px solid #e8e8f5;font-weight:600\">${esc(v)}</td></tr>`).join('') +\n    `</table>` +\n    `<p style=\"margin:14px 0 0;color:#7d7c99;font-size:13px\">Sent automatically by the pharmacy reminder system. ` +\n    `To record the pickup, open the dashboard and edit this record's last pickup date.</p></div>`;\n\n  items.push({ json: {\n    valid: true,\n    record_id: r.record_id,\n    next_pickup_date: r.next_pickup_date,\n    subject: `${subjectStart} – ${r.customer_name} – ${r.medicine_name}`,\n    html,\n  } });\n}\nreturn items;\n"
+      }
+    },
+    {
+      "id": "735af77d-d31a-4bd8-b851-67caca298ec1",
+      "name": "Valid record?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1200,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0c5befb2-8b02-4247-8294-10ee8833dc55",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "480c6df1-9565-4762-a846-0786b2948976",
+      "name": "Send reminder email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1440,
+        0
+      ],
+      "onError": "continueErrorOutput",
+      "webhookId": "dab1dc84-4e97-4a88-87a3-ea3b66be97d7",
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $('Check settings & opening hours').first().json.recipient_email }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "html",
+        "message": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "cef96500-850d-47bd-bf76-c3d17ea831f2",
+      "name": "Mark as sent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1700,
+        -100
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Check settings & opening hours').first().json.base_url }}/api/reminders/mark-notified",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ record_id: $('Prepare emails').item.json.record_id, next_pickup_date: $('Prepare emails').item.json.next_pickup_date }) }}",
+        "options": {
+          "timeout": 20000
+        }
+      }
+    },
+    {
+      "id": "c70e87b5-17a2-4459-97de-078817ce40da",
+      "name": "Describe email failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1700,
+        120
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// The email provider refused or failed: describe it for the failure report.\nconst p = $('Prepare emails').item.json;\nconst err = $json.error;\nconst reason = typeof err === 'string' ? err : (err && (err.message || err.description)) || JSON.stringify($json).slice(0, 300);\nreturn { json: { record_id: p.record_id, next_pickup_date: p.next_pickup_date,\n                 detail: 'Email not sent: ' + reason } };\n"
+      }
+    },
+    {
+      "id": "117307f8-896b-4810-954a-76e3b28c74f3",
+      "name": "Report failures",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1960,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Runs only when something went wrong. Throwing an error marks this run as\n// FAILED in n8n > Executions (that is the failure log). These reminders were\n// NOT marked as sent, so the next hourly run tries them again.\nconst lines = $input.all().map((item) =>\n  `${item.json.record_id} (pickup ${item.json.next_pickup_date ?? '?'}): ${item.json.detail}`);\nthrow new Error(`Reminder email not sent for ${lines.length} record(s) - will retry next hour:\\n` + lines.join('\\n'));\n"
+      }
+    },
+    {
+      "id": "dc883c61-ce53-4d67-8cb4-7817cd3c7f60",
+      "name": "How to set up",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -420
+      ],
+      "parameters": {
+        "width": 820,
+        "height": 360,
+        "color": 5,
+        "content": "## Pharmacy medicine reminders (email)\nEvery hour n8n checks whether the pharmacy is open (Settings: opening_hour - closing_hour, Cairo time). If open, it asks the pharmacy app for due reminders and sends **one email per reminder**. A reminder is marked as sent **only after** Gmail accepted the email, so nothing is sent twice and failures are retried next hour.\n\n**Setup:**\n1. **Settings** node: paste `tunnel_url` (from the tunnel window) and type `recipient_email`.\n2. Credential **Header Auth**: Name `X-API-Key`, Value = `python set_pin.py --show-token`. Select it in **Get due reminders** and **Mark as sent**.\n3. **Send reminder email**: create a Gmail credential (Sign in with Google).\n4. Click **Execute workflow** to test, then **Publish**.\n\nFailed runs appear as *Error* in **Executions**."
+      }
+    }
+  ],
+  "connections": {
+    "Every hour": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (manual test)": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Check settings & opening hours",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check settings & opening hours": {
+      "main": [
+        [
+          {
+            "node": "Get due reminders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get due reminders": {
+      "main": [
+        [
+          {
+            "node": "Prepare emails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare emails": {
+      "main": [
+        [
+          {
+            "node": "Valid record?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid record?": {
+      "main": [
+        [
+          {
+            "node": "Send reminder email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Report failures",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send reminder email": {
+      "main": [
+        [
+          {
+            "node": "Mark as sent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Describe email failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Describe email failure": {
+      "main": [
+        [
+          {
+            "node": "Report failures",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Cairo",
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

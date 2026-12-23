@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pharmacy Medicine Reminder</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body data-upcoming-days="{{ upcoming_days }}" data-reminder-days="{{ reminder_days }}">
+
+<!-- Icon set (drawn once, reused with <use href="#i-name">) -->
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+  <symbol id="i-pill" viewBox="0 0 24 24"><path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z"/><path d="m8.5 8.5 7 7"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M12 20V10M18 20V4M6 20v-4"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+  <symbol id="i-archive" viewBox="0 0 24 24"><path d="M21 8v13H3V8"/><rect x="1" y="3" width="22" height="5" rx="1"/><path d="M10 12h4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="M22 4 12 14.01l-3-3"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
+</svg>
+
+<div class="page">
+
+  <!-- A. Header -->
+  <header class="card header">
+    <div class="brand">
+      <div class="brand-icon"><svg class="icon"><use href="#i-pill"/></svg></div>
+      <div>
+        <h1>Pharmacy Medicine Reminder</h1>
+        <p>Refill tracking for regular customers</p>
+      </div>
+    </div>
+    <div class="clock">
+      <svg class="icon"><use href="#i-calendar"/></svg>
+      <span id="clock-date">&nbsp;</span>
+      <span class="divider">|</span>
+      <span id="clock-time">&nbsp;</span>
+      <form method="post" action="{{ url_for('logout') }}" class="logout-form">
+        <button type="submit" class="logout-btn" title="Log out"><svg class="icon"><use href="#i-logout"/></svg><span>Log out</span></button>
+      </form>
+    </div>
+  </header>
+
+  <div id="load-error" class="banner banner-error" hidden></div>
+
+  <!-- B. Summary cards -->
+  <section class="stats" aria-label="Summary">
+    <article class="card stat">
+      <div class="stat-icon"><svg class="icon"><use href="#i-users"/></svg></div>
+      <div><div class="stat-label">Total Customers</div><div class="stat-value" id="stat-customers">–</div></div>
+    </article>
+    <article class="card stat">
+      <div class="stat-icon"><svg class="icon"><use href="#i-pill"/></svg></div>
+      <div><div class="stat-label">Active Medicine Records</div><div class="stat-value" id="stat-active">–</div></div>
+    </article>
+    <article class="card stat">
+      <div class="stat-icon stat-icon-purple"><svg class="icon"><use href="#i-bell"/></svg></div>
+      <div><div class="stat-label">Upcoming Reminders <span class="stat-hint">(next {{ upcoming_days }} days)</span></div><div class="stat-value" id="stat-upcoming">–</div></div>
+    </article>
+    <article class="card stat stat-due2">
+      <div class="stat-icon stat-icon-purple"><svg class="icon"><use href="#i-calendar"/></svg></div>
+      <div><div class="stat-label">Due in {{ reminder_days }} Days</div><div class="stat-value" id="stat-due2">–</div></div>
+    </article>
+    <article class="card stat stat-danger">
+      <div class="stat-icon stat-icon-danger"><svg class="icon"><use href="#i-alert"/></svg></div>
+      <div><div class="stat-label">Overdue Pickups</div><div class="stat-value" id="stat-overdue">–</div></div>
+    </article>
+  </section>
+
+  <div class="layout">
+    <div class="main-col">
+
+      <div class="row-reminders">
+        <!-- C. Upcoming reminders -->
+        <section class="card panel">
+          <div class="panel-head">
+            <h2><svg class="icon"><use href="#i-bell"/></svg> Upcoming Reminders</h2>
+            <span class="muted small">Next {{ upcoming_days }} days</span>
+          </div>
+          <ul id="reminder-list" class="reminder-list">
+            <li class="empty">Loading…</li>
+          </ul>
+        </section>
+
+        <aside class="side-stack">
+          <section class="card panel">
+            <div class="panel-head">
+              <h2><svg class="icon"><use href="#i-chart"/></svg> Quick Actions</h2>
+            </div>
+            <div class="quick-actions">
+              <button type="button" class="quick-btn quick-primary" id="qa-add"><svg class="icon"><use href="#i-plus"/></svg> Add New Record</button>
+              <button type="button" class="quick-btn" id="qa-search"><svg class="icon"><use href="#i-search"/></svg> Search Records</button>
+              <button type="button" class="quick-btn" id="qa-all"><svg class="icon"><use href="#i-file"/></svg> View All Records</button>
+            </div>
+          </section>
+          <div class="card safe-badge">
+            <svg class="icon"><use href="#i-shield"/></svg>
+            <span>Data is stored locally on this computer</span>
+            <span class="dot" aria-hidden="true"></span>
+          </div>
+        </aside>
+      </div>
+
+      <!-- D. Medicine records -->
+      <section class="card panel" id="records-panel">
+        <div class="panel-head records-head">
+          <h2><svg class="icon"><use href="#i-file"/></svg> Medicine Records</h2>
+          <div class="records-tools">
+            <label class="search">
+              <svg class="icon"><use href="#i-search"/></svg>
+              <input type="search" id="search-input" placeholder="Search name, phone or medicine" aria-label="Search records">
+            </label>
+            <label class="toggle"><input type="checkbox" id="show-archived"> Show archived</label>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="records">
+            <thead>
+              <tr>
+                <th>Customer</th><th>Medicine</th><th>Quantity</th>
+                <th>Next Pickup</th><th>Status</th><th class="th-actions">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="records-body"></tbody>
+          </table>
+        </div>
+        <p class="muted small table-count" id="records-count"></p>
+      </section>
+    </div>
+
+    <!-- Data entry form -->
+    <aside class="form-col">
+      <section class="card form-card" id="form-card">
+        <h2 class="form-title"><svg class="icon"><use href="#i-plus"/></svg> <span id="form-title">Add New Medicine Record</span></h2>
+
+        <div id="edit-banner" class="banner banner-info" hidden></div>
+
+        <form id="record-form" novalidate>
+          <fieldset>
+            <legend><svg class="icon"><use href="#i-user"/></svg> Customer Information</legend>
+            <div class="grid-2">
+              <div class="field" data-field="customer_name">
+                <label for="customer_name">Customer Name <span class="req">*</span></label>
+                <input id="customer_name" name="customer_name" type="text" maxlength="100" autocomplete="off" placeholder="e.g. Sara Ahmed">
+                <span class="field-error" data-error-for="customer_name"></span>
+              </div>
+              <div class="field" data-field="phone_number">
+                <label for="phone_number">Phone Number</label>
+                <input id="phone_number" name="phone_number" type="tel" inputmode="tel" maxlength="20" autocomplete="off" placeholder="01012345678">
+                <span class="field-error" data-error-for="phone_number"></span>
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend><svg class="icon"><use href="#i-pill"/></svg> Medicine Information</legend>
+            <div class="grid-med">
+              <div class="field" data-field="medicine_name">
+                <label for="medicine_name">Medicine Name <span class="req">*</span></label>
+                <input id="medicine_name" name="medicine_name" type="text" maxlength="150" autocomplete="off" placeholder="e.g. Losartan 50mg">
+                <span class="field-error" data-error-for="medicine_name"></span>
+              </div>
+              <div class="field" data-field="quantity">
+                <label for="quantity">Quantity <span class="req">*</span></label>
+                <input id="quantity" name="quantity" type="number" min="0.01" step="any" inputmode="decimal" value="1">
+                <span class="field-error" data-error-for="quantity"></span>
+              </div>
+              <div class="field" data-field="quantity_unit">
+                <label for="quantity_unit">Unit <span class="req">*</span></label>
+                <select id="quantity_unit" name="quantity_unit">
+                  {% for unit in quantity_units %}<option value="{{ unit }}">{{ unit }}</option>{% endfor %}
+                </select>
+                <span class="field-error" data-error-for="quantity_unit"></span>
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend><svg class="icon"><use href="#i-calendar"/></svg> Pickup Information</legend>
+            <span class="field-error" data-error-for="pickup_method"></span>
+
+            <label class="radio">
+              <input type="radio" name="pickup_method" value="manual" checked>
+              Enter next pickup date
+            </label>
+            <div class="method-body" id="manual-fields">
+              <div class="field" data-field="next_pickup_date">
+                <label for="next_pickup_date">Next Pickup Date <span class="req">*</span></label>
+                <input id="next_pickup_date" name="next_pickup_date" type="date">
+                <span class="field-error" data-error-for="next_pickup_date"></span>
+              </div>
+            </div>
+
+            <label class="radio">
+              <input type="radio" name="pickup_method" value="calculate">
+              Calculate from last pickup date
+            </label>
+            <div class="method-body" id="calc-fields">
+              <div class="grid-2">
+                <div class="field" data-field="last_pickup_date">
+                  <label for="last_pickup_date">Last Pickup Date <span class="req">*</span></label>
+                  <input id="last_pickup_date" name="last_pickup_date" type="date">
+                  <span class="field-error" data-error-for="last_pickup_date"></span>
+                </div>
+                <div class="field" data-field="medicine_duration_days">
+                  <label for="medicine_duration_days">Duration <span class="req">*</span></label>
+                  <div class="suffix-input">
+                    <input id="medicine_duration_days" name="medicine_duration_days" type="number" min="1" max="365" step="1" inputmode="numeric" placeholder="30">
+                    <span>days</span>
+                  </div>
+                  <span class="field-error" data-error-for="medicine_duration_days"></span>
+                </div>
+              </div>
+              <div class="preview" id="calc-preview" aria-live="polite"></div>
+            </div>
+          </fieldset>
+
+          <div class="field" data-field="notes">
+            <label for="notes">Notes <span class="muted">(optional)</span></label>
+            <textarea id="notes" name="notes" maxlength="500" rows="3" placeholder="e.g. Regular medication"></textarea>
+            <span class="field-error" data-error-for="notes"></span>
+          </div>
+
+          <div id="form-alert" class="banner banner-error" hidden></div>
+
+          <button type="submit" class="btn-primary" id="save-btn">
+            <svg class="icon"><use href="#i-save"/></svg> <span id="save-label">Save Record</span>
+          </button>
+          <button type="button" class="btn-secondary" id="cancel-edit" hidden>Cancel editing</button>
+        </form>
+      </section>
+    </aside>
+  </div>
+</div>
+
+<!-- Toast message (bottom right) -->
+<div id="toast" class="toast" role="status" aria-live="polite" hidden>
+  <span class="toast-icon"><svg class="icon"><use href="#i-check"/></svg></span>
+  <span id="toast-text"></span>
+  <button type="button" class="toast-close" id="toast-close" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+  <span class="toast-bar"></span>
+</div>
+
+<!-- View record -->
+<dialog id="view-dialog" class="dialog">
+  <div class="dialog-head">
+    <h3>Medicine Record</h3>
+    <button type="button" class="icon-btn" data-close aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+  </div>
+  <dl id="view-body" class="details"></dl>
+</dialog>
+
+<!-- Phone already registered: staff decide -->
+<dialog id="match-dialog" class="dialog dialog-wide">
+  <div class="dialog-head">
+    <h3>Phone number already registered</h3>
+    <button type="button" class="icon-btn" data-close aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+  </div>
+  <p id="match-intro" class="dialog-text"></p>
+  <div id="match-list" class="match-list"></div>
+  <p class="dialog-text small muted">Linking never changes the existing customer's name or phone.</p>
+  <div class="dialog-actions">
+    <button type="button" class="btn-secondary" data-close>Cancel</button>
+    <button type="button" class="btn-secondary" id="match-new">Different person: create new customer</button>
+  </div>
+</dialog>
+
+<!-- Archive confirmation -->
+<dialog id="archive-dialog" class="dialog">
+  <div class="dialog-head">
+    <h3>Archive record?</h3>
+    <button type="button" class="icon-btn" data-close aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+  </div>
+  <p id="archive-text" class="dialog-text"></p>
+  <div class="dialog-actions">
+    <button type="button" class="btn-secondary" data-close>Cancel</button>
+    <button type="button" class="btn-danger" id="archive-confirm">Archive</button>
+  </div>
+</dialog>
+
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
